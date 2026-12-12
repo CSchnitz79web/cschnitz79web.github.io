@@ -1,0 +1,64 @@
+# Holt viermal am Tag neue Instagram-Beiträge mit #svzandt auf die Homepage.
+# Braucht zwei Secrets (Settings > Secrets and variables > Actions):
+#   INSTAGRAM_TOKEN  Zugangsschlüssel von Instagram, gilt 60 Tage und wird hier jeden Tag verlängert
+#   SECRETS_PAT      GitHub-Schlüssel, der nur die Secrets dieses Repositorys ändern darf
+name: Instagram
+
+on:
+  schedule:
+    - cron: "17 5,10,15,20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: instagram
+
+jobs:
+  abgleich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+    steps:
+      - name: Noch nicht eingerichtet
+        if: env.INSTAGRAM_TOKEN == ''
+        run: echo "::notice::INSTAGRAM_TOKEN fehlt noch, es wird nichts abgerufen."
+
+      - uses: actions/checkout@v6
+        if: env.INSTAGRAM_TOKEN != ''
+
+      - name: Beiträge holen
+        if: env.INSTAGRAM_TOKEN != ''
+        shell: pwsh
+        run: ./.github/instagram.ps1
+
+      - name: Änderungen veröffentlichen
+        if: env.INSTAGRAM_TOKEN != ''
+        env:
+          INSTAGRAM_TOKEN: ""
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A instagram.json bilder
+          if git diff --cached --quiet; then echo "Nichts Neues."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Instagram-Beiträge aktualisiert"
+          git pull --rebase
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+
+      - name: Instagram-Schlüssel verlängern
+        if: always() && env.INSTAGRAM_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::SECRETS_PAT fehlt, der Instagram-Schlüssel wird nicht verlängert."; exit 0; fi
+          neu=$(curl -sS --get "https://graph.instagram.com/refresh_access_token" \
+            --data-urlencode "grant_type=ig_refresh_token" \
+            --data-urlencode "access_token=$INSTAGRAM_TOKEN" | jq -r '.access_token // empty')
+          if [ -z "$neu" ]; then echo "::warning::Verlängern hat nicht geklappt. In den ersten 24 Stunden ist das normal."; exit 0; fi
+          echo "::add-mask::$neu"
+          printf '%s' "$neu" | gh secret set INSTAGRAM_TOKEN --repo "$GITHUB_REPOSITORY"
+          echo "Schlüssel verlängert."
