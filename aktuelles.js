@@ -48,29 +48,44 @@ const AKTUELLES = [
     return e;
   };
 
-  for (const liste of document.querySelectorAll("[data-aktuelles]")) {
-    const kurz = Number(liste.dataset.aktuelles);
-    const auswahl = [...AKTUELLES].sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, kurz || undefined);
-    liste.replaceChildren(...auswahl.map(m => {
-      const artikel = el("article");
-      if (m.bild) {
-        const bild = el("img");
-        bild.src = m.bild;
-        bild.alt = m.alt || "";
-        artikel.append(bild);
-      }
-      const inhalt = el("div");
-      const datum = el("time", format.format(new Date(m.datum + "T00:00")));
-      datum.dateTime = m.datum;
-      const absaetze = m.text.split("\n");
-      inhalt.append(datum, el("h3", m.titel), ...(kurz ? absaetze.slice(0, 1) : absaetze).map(t => el("p", t)));
-      if (m.link && !kurz) {
-        const link = el("a", "Beitrag auf Instagram ansehen");
-        link.href = m.link;
-        inhalt.append(link);
-      }
-      artikel.append(inhalt);
-      return artikel;
-    }));
-  }
+  const zeige = meldungen => {
+    for (const liste of document.querySelectorAll("[data-aktuelles]")) {
+      const kurz = Number(liste.dataset.aktuelles);
+      const auswahl = [...meldungen].sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, kurz || undefined);
+      liste.replaceChildren(...auswahl.map(m => {
+        const artikel = el("article");
+        if (m.bild) {
+          const bild = el("img");
+          bild.src = m.bild;
+          bild.alt = m.alt || "";
+          artikel.append(bild);
+        }
+        const inhalt = el("div");
+        const datum = el("time", format.format(new Date(m.datum + "T00:00")));
+        datum.dateTime = m.datum;
+        const absaetze = m.text ? m.text.split("\n") : [];
+        inhalt.append(datum, el("h3", m.titel), ...(kurz ? absaetze.slice(0, 1) : absaetze).map(t => el("p", t)));
+        if (m.link && !kurz) {
+          const link = el("a", "Beitrag auf Instagram ansehen");
+          link.href = m.link;
+          inhalt.append(link);
+        }
+        artikel.append(inhalt);
+        return artikel;
+      }));
+    }
+  };
+
+  zeige(AKTUELLES);
+
+  // Beiträge mit #svzandt, die GitHub automatisch von Instagram holt. Meldungen aus der Liste oben haben Vorrang.
+  const kennung = link => (link || "").match(/\/(?:p|reel)\/([^/?]+)/)?.[1];
+  fetch("instagram.json")
+    .then(antwort => antwort.ok ? antwort.json() : { beitraege: [] })
+    .then(({ beitraege }) => {
+      const vorhanden = new Set(AKTUELLES.map(m => kennung(m.link)));
+      const neue = beitraege.filter(m => !vorhanden.has(kennung(m.link)));
+      if (neue.length) zeige([...AKTUELLES, ...neue]);
+    })
+    .catch(() => {});
 }
